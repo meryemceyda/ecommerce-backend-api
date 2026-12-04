@@ -1,4 +1,7 @@
 
+app:
+  version: "@project.version@"
+
 spring:
   application:
     name: ecommerce
