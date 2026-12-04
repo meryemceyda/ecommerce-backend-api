@@ -8,9 +8,12 @@ spring:
     username: postgres
     password: ${DB_PASSWORD}
 
+  flyway:
+    clean-disabled: true
+    baseline-on-migrate: false
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     show-sql: true
     properties:
       hibernate:
@@ -21,4 +24,4 @@ server:
 
 jwt:
   secret: ${JWT_SECRET}
-  expiration: 900000
+  expiration: ${JWT_EXPIRATION:900000}

@@ -1,8 +1,14 @@
 package com.meryem.ecommerce.exception;
 
+import org.springframework.http.HttpStatus;
+
 import java.time.LocalDateTime;
 
 public class ApiError {
+
+    public static ApiError of(HttpStatus status, String message, String path) {
+        return new ApiError(LocalDateTime.now(), status.value(), status.getReasonPhrase(), message, path);
+    }
 
     private LocalDateTime timestamp;
     private int status;

@@ -6,23 +6,18 @@ import jakarta.validation.constraints.Size;
 
 public class UserRequestDto {
 
-    @NotBlank(message = "First name cannot be blank")
-    @Size(max = 100, message = "First name cannot exceed 100 characters")
+    @NotBlank
+    @Size(max = 100)
     private String firstName;
 
-    @NotBlank(message = "Last name cannot be blank")
-    @Size(max = 100, message = "Last name cannot exceed 100 characters")
+    @NotBlank
+    @Size(max = 100)
     private String lastName;
 
-    @NotBlank(message = "Email cannot be blank")
-    @Email(message = "Email format is invalid")
-    @Size(max = 100, message = "Email cannot exceed 100 characters")
+    @NotBlank
+    @Email
+    @Size(max = 100)
     private String email;
-
-    @NotBlank(message = "Password cannot be blank")
-    @Size(min = 6, max = 100,
-            message = "Password must be between 6 and 100 characters")
-    private String password;
 
     public String getFirstName() {
         return firstName;
@@ -46,13 +41,5 @@ public class UserRequestDto {
 
     public void setEmail(String email) {
         this.email = email;
-    }
-
-    public String getPassword() {
-        return password;
-    }
-
-    public void setPassword(String password) {
-        this.password = password;
     }
 }

@@ -8,6 +8,7 @@ import com.meryem.ecommerce.exception.ResourceNotFoundException;
 import com.meryem.ecommerce.repository.CategoryRepository;
 import com.meryem.ecommerce.repository.ProductRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,7 @@ public class ProductService {
         this.categoryRepository = categoryRepository;
     }
 
+    @Transactional(readOnly = true)
     public List<ProductResponseDto> getAllProducts() {
 
         List<Product> products = productRepository.findAll();
@@ -39,6 +41,7 @@ public class ProductService {
         return responseDtos;
     }
 
+    @Transactional(readOnly = true)
     public ProductResponseDto getProductById(Long id) {
 
         Product product = productRepository.findById(id)

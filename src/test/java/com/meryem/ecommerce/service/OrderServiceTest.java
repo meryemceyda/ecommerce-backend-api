@@ -64,7 +64,6 @@ class OrderServiceTest {
         itemDto.setQuantity(2);
 
         OrderRequestDto requestDto = new OrderRequestDto();
-        requestDto.setUserId(1L);
         requestDto.setItems(List.of(itemDto));
 
         when(userRepository.findById(1L))
@@ -79,7 +78,7 @@ class OrderServiceTest {
 
         // ACT
 
-        OrderResponseDto result = orderService.createOrder(requestDto);
+        OrderResponseDto result = orderService.createOrder(requestDto, 1L);
 
 
         // ASSERT
@@ -134,7 +133,6 @@ class OrderServiceTest {
         itemDto.setQuantity(5);
 
         OrderRequestDto requestDto = new OrderRequestDto();
-        requestDto.setUserId(1L);
         requestDto.setItems(List.of(itemDto));
 
         when(userRepository.findById(1L))
@@ -148,7 +146,7 @@ class OrderServiceTest {
 
         InsufficientStockException exception = assertThrows(
                 InsufficientStockException.class,
-                () -> orderService.createOrder(requestDto)
+                () -> orderService.createOrder(requestDto, 1L)
         );
 
         assertEquals(
@@ -174,7 +172,6 @@ class OrderServiceTest {
         itemDto.setQuantity(2);
 
         OrderRequestDto requestDto = new OrderRequestDto();
-        requestDto.setUserId(1L);
         requestDto.setItems(List.of(itemDto));
 
         when(userRepository.findById(1L))
@@ -185,11 +182,11 @@ class OrderServiceTest {
 
         ResourceNotFoundException exception = assertThrows(
                 ResourceNotFoundException.class,
-                () -> orderService.createOrder(requestDto)
+                () -> orderService.createOrder(requestDto, 1L)
         );
 
         assertEquals(
-                "User not found with id: 1",
+                "User not found",
                 exception.getMessage()
         );
 
@@ -210,7 +207,6 @@ class OrderServiceTest {
         itemDto.setQuantity(2);
 
         OrderRequestDto requestDto = new OrderRequestDto();
-        requestDto.setUserId(1L);
         requestDto.setItems(List.of(itemDto));
 
         when(userRepository.findById(1L))
@@ -224,7 +220,7 @@ class OrderServiceTest {
 
         ResourceNotFoundException exception = assertThrows(
                 ResourceNotFoundException.class,
-                () -> orderService.createOrder(requestDto)
+                () -> orderService.createOrder(requestDto, 1L)
         );
 
         assertEquals(
@@ -270,7 +266,6 @@ class OrderServiceTest {
         mouseItem.setQuantity(3);
 
         OrderRequestDto requestDto = new OrderRequestDto();
-        requestDto.setUserId(1L);
         requestDto.setItems(List.of(laptopItem, mouseItem));
 
         when(userRepository.findById(1L))
@@ -288,7 +283,7 @@ class OrderServiceTest {
 
         // ACT
 
-        OrderResponseDto result = orderService.createOrder(requestDto);
+        OrderResponseDto result = orderService.createOrder(requestDto, 1L);
 
 
         // ASSERT
@@ -455,8 +450,6 @@ class OrderServiceTest {
 
         order.addItem(orderItem);
 
-        order.addItem(orderItem);
-
         OrderStatusUpdateRequestDto requestDto =
                 new OrderStatusUpdateRequestDto();
 
@@ -555,7 +548,6 @@ class OrderServiceTest {
         secondItem.setQuantity(3);
 
         OrderRequestDto requestDto = new OrderRequestDto();
-        requestDto.setUserId(1L);
         requestDto.setItems(List.of(firstItem, secondItem));
 
         when(userRepository.findById(1L))
@@ -569,7 +561,7 @@ class OrderServiceTest {
 
         assertThrows(
                 InsufficientStockException.class,
-                () -> orderService.createOrder(requestDto)
+                () -> orderService.createOrder(requestDto, 1L)
         );
 
         // İlk kalemde 3 adet düşülmüş olmalı.
