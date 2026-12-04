@@ -3,6 +3,7 @@ package com.meryem.ecommerce.controller;
 import com.meryem.ecommerce.dto.OrderRequestDto;
 import com.meryem.ecommerce.dto.OrderResponseDto;
 import com.meryem.ecommerce.dto.OrderStatusUpdateRequestDto;
+import com.meryem.ecommerce.dto.PageResponse;
 import com.meryem.ecommerce.service.OrderService;
 
 import jakarta.validation.Valid;
@@ -13,7 +14,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
+
 
 @RestController
 @RequestMapping("/orders")
@@ -42,15 +43,13 @@ public class OrderController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<List<OrderResponseDto>> getMyOrders(
-            @AuthenticationPrincipal Jwt jwt
-    ) {
-
+    public PageResponse<OrderResponseDto> getMyOrders(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue = Paging.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = Paging.DEFAULT_SIZE) int size) {
         Long currentUserId = Long.valueOf(jwt.getSubject());
-
-        return ResponseEntity.ok(
-                orderService.getOrdersByUserId(currentUserId)
-        );
+        return PageResponse.from(orderService.getOrdersByUserId(currentUserId,
+                Paging.request(page, size, Paging.ID_DESC)));
     }
 
     @GetMapping("/{id}")
@@ -74,11 +73,10 @@ public class OrderController {
     }
 
     @GetMapping
-    public ResponseEntity<List<OrderResponseDto>> getAllOrders() {
-
-        return ResponseEntity.ok(
-                orderService.getAllOrders()
-        );
+    public PageResponse<OrderResponseDto> getAllOrders(
+            @RequestParam(defaultValue = Paging.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = Paging.DEFAULT_SIZE) int size) {
+        return PageResponse.from(orderService.getAllOrders(Paging.request(page, size, Paging.ID_DESC)));
     }
 
     @PutMapping("/{id}/status")

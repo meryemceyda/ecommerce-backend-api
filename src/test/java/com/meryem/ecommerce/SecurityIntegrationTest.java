@@ -171,9 +171,9 @@ class SecurityIntegrationTest {
                         "lastName", "B".repeat(101), "email", "a".repeat(62) + "@" + "b".repeat(40) + ".test",
                         "password", PASSWORD)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.firstName").exists())
-                .andExpect(jsonPath("$.lastName").exists())
-                .andExpect(jsonPath("$.email").exists());
+                .andExpect(jsonPath("$.fieldErrors.firstName").exists())
+                .andExpect(jsonPath("$.fieldErrors.lastName").exists())
+                .andExpect(jsonPath("$.fieldErrors.email").exists());
 
         mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"password\":\"test-malformed-password\","))
@@ -386,7 +386,7 @@ class SecurityIntegrationTest {
                 .andReturn());
 
         mvc.perform(bearer(get("/orders/me"), otherToken)).andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(order));
+                .andExpect(jsonPath("$.items[0].id").value(order));
         mvc.perform(bearer(get("/orders/{id}", order), otherToken)).andExpect(status().isOk());
         mvc.perform(bearer(get("/orders/{id}", order), memberToken)).andExpect(status().isNotFound());
         forbidden(get("/users/{id}/orders", otherMember.getId()));
@@ -399,7 +399,7 @@ class SecurityIntegrationTest {
         mvc.perform(bearer(get("/orders/{id}", order), adminToken)).andExpect(status().isOk());
         mvc.perform(bearer(get("/users/{id}/orders", otherMember.getId()), adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(order));
+                .andExpect(jsonPath("$.items[0].id").value(order));
         mvc.perform(bearer(body(put("/orders/{id}/status", order), Map.of("status", "CONFIRMED")), adminToken))
                 .andExpect(status().isOk());
         assertEquals(OrderStatus.CONFIRMED, orders.findById(order).orElseThrow().getStatus());

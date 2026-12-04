@@ -15,14 +15,19 @@ import com.meryem.ecommerce.repository.OrderRepository;
 import com.meryem.ecommerce.repository.ProductRepository;
 import com.meryem.ecommerce.repository.UserRepository;
 
-import jakarta.transaction.Transactional;
-
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class OrderService {
@@ -82,6 +87,7 @@ public class OrderService {
             OrderItem orderItem = new OrderItem();
 
             orderItem.setProduct(product);
+            orderItem.setProductName(product.getName());
             orderItem.setQuantity(itemDto.getQuantity());
             orderItem.setUnitPrice(product.getPrice());
 
@@ -109,14 +115,14 @@ public class OrderService {
         return mapToResponseDto(savedOrder);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public OrderResponseDto getOrderById(
             Long orderId,
             Long currentUserId,
             boolean isAdmin
     ) {
 
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findForResponseById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Order not found"
                 ));
@@ -132,25 +138,17 @@ public class OrderService {
         return mapToResponseDto(order);
     }
 
-    @Transactional
-    public List<OrderResponseDto> getAllOrders() {
-
-        return mapToResponseDtoList(
-                orderRepository.findAll()
-        );
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Page<OrderResponseDto> getAllOrders(Pageable pageable) {
+        return loadOrderPage(orderRepository.findOrderIds(pageable));
     }
 
-    @Transactional
-    public List<OrderResponseDto> getOrdersByUserId(Long userId) {
-
-        userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "User not found"
-                ));
-
-        return mapToResponseDtoList(
-                orderRepository.findByUserId(userId)
-        );
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Page<OrderResponseDto> getOrdersByUserId(Long userId, Pageable pageable) {
+        if (!userRepository.existsById(userId)) {
+            throw new ResourceNotFoundException("User not found");
+        }
+        return loadOrderPage(orderRepository.findOrderIdsByUserId(userId, pageable));
     }
 
     @Transactional
@@ -253,9 +251,7 @@ public class OrderService {
                     item.getProduct().getId()
             );
 
-            itemResponseDto.setProductName(
-                    item.getProduct().getName()
-            );
+            itemResponseDto.setProductName(item.getProductName());
 
             itemResponseDto.setQuantity(
                     item.getQuantity()
@@ -280,16 +276,10 @@ public class OrderService {
         return responseDto;
     }
 
-    private List<OrderResponseDto> mapToResponseDtoList(
-            List<Order> orders
-    ) {
-
-        List<OrderResponseDto> responseDtos = new ArrayList<>();
-
-        for (Order order : orders) {
-            responseDtos.add(mapToResponseDto(order));
-        }
-
-        return responseDtos;
+    private Page<OrderResponseDto> loadOrderPage(Page<Long> ids) {
+        Map<Long, Order> orders = ids.isEmpty() ? Map.of()
+                : orderRepository.findForResponseByIds(ids.getContent()).stream()
+                        .collect(Collectors.toMap(Order::getId, Function.identity()));
+        return ids.map(id -> mapToResponseDto(orders.get(id)));
     }
 }

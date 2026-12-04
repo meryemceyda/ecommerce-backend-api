@@ -17,6 +17,7 @@ public class Order {
             cascade = CascadeType.ALL,
             orphanRemoval = true
     )
+    @OrderBy("id ASC")
     private List<OrderItem> items = new ArrayList<>();
 
     @Id
@@ -87,9 +88,7 @@ public class Order {
         return items;
     }
 
-    public void setItems(List<OrderItem> items) {
-        this.items = items;
-    }
+
     public void addItem(OrderItem item) {
         items.add(item);
         item.setOrder(this);

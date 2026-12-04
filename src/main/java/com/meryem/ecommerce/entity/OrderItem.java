@@ -22,6 +22,9 @@ public class OrderItem {
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
 
+    @Column(nullable = false, length = 100, updatable = false)
+    private String productName;
+
     @Column(nullable = false)
     private int quantity;
 
@@ -56,6 +59,14 @@ public class OrderItem {
         this.product = product;
     }
 
+
+    public String getProductName() {
+        return productName;
+    }
+
+    public void setProductName(String productName) {
+        this.productName = productName;
+    }
 
     public int getQuantity() {
         return quantity;

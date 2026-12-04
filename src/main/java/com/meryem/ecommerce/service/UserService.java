@@ -14,10 +14,12 @@ import jakarta.validation.Validator;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
+
 
 @Service
 public class UserService {
@@ -32,8 +34,9 @@ public class UserService {
         this.validator = validator;
     }
 
-    public List<UserResponseDto> getAllUsers() {
-        return userRepository.findAll().stream().map(this::mapToResponseDto).toList();
+    @Transactional(readOnly = true)
+    public Page<UserResponseDto> getAllUsers(Pageable pageable) {
+        return userRepository.findAll(pageable).map(this::mapToResponseDto);
     }
 
     public UserResponseDto getUserById(Long id) {

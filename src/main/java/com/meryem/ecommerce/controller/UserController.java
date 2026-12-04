@@ -2,6 +2,7 @@ package com.meryem.ecommerce.controller;
 
 import com.meryem.ecommerce.dto.ChangePasswordRequestDto;
 import com.meryem.ecommerce.dto.OrderResponseDto;
+import com.meryem.ecommerce.dto.PageResponse;
 import com.meryem.ecommerce.dto.RegisterRequestDto;
 import com.meryem.ecommerce.dto.UserRequestDto;
 import com.meryem.ecommerce.dto.UserResponseDto;
@@ -14,7 +15,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
+
 
 @RestController
 @RequestMapping("/users")
@@ -48,8 +49,10 @@ public class UserController {
     }
 
     @GetMapping
-    public List<UserResponseDto> getAllUsers() {
-        return userService.getAllUsers();
+    public PageResponse<UserResponseDto> getAllUsers(
+            @RequestParam(defaultValue = Paging.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = Paging.DEFAULT_SIZE) int size) {
+        return PageResponse.from(userService.getAllUsers(Paging.request(page, size, Paging.ID_ASC)));
     }
 
     @GetMapping("/{id}")
@@ -73,7 +76,9 @@ public class UserController {
     }
 
     @GetMapping("/{id}/orders")
-    public ResponseEntity<List<OrderResponseDto>> getUserOrders(@PathVariable Long id) {
-        return ResponseEntity.ok(orderService.getOrdersByUserId(id));
+    public PageResponse<OrderResponseDto> getUserOrders(@PathVariable Long id,
+            @RequestParam(defaultValue = Paging.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = Paging.DEFAULT_SIZE) int size) {
+        return PageResponse.from(orderService.getOrdersByUserId(id, Paging.request(page, size, Paging.ID_DESC)));
     }
 }

@@ -1,16 +1,21 @@
 package com.meryem.ecommerce.controller;
 
+import com.meryem.ecommerce.dto.PageResponse;
 import com.meryem.ecommerce.dto.ProductRequestDto;
 import com.meryem.ecommerce.dto.ProductResponseDto;
+import com.meryem.ecommerce.exception.InvalidRequestException;
 import com.meryem.ecommerce.service.ProductService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
+import java.math.BigDecimal;
+import java.util.Locale;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/products")
@@ -20,6 +25,8 @@ import java.util.List;
 )
 public class ProductController {
 
+    private static final Set<String> SORT_FIELDS = Set.of("id", "name", "price", "stock");
+
     private final ProductService productService;
 
     public ProductController(ProductService productService) {
@@ -27,15 +34,28 @@ public class ProductController {
     }
 
     @GetMapping
-    @Operation(
-            summary = "Get all products",
-            description = "Returns all products."
-    )
-    public ResponseEntity<List<ProductResponseDto>> getAllProducts() {
+    @Operation(summary = "List products", description = "Zero-based pagination. Sort syntax: field,asc or field,desc.")
+    public PageResponse<ProductResponseDto> getAllProducts(
+            @RequestParam(defaultValue = Paging.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = Paging.DEFAULT_SIZE) int size,
+            @RequestParam(defaultValue = "id,asc") String sort,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice) {
+        return PageResponse.from(productService.findProducts(keyword, categoryId, minPrice, maxPrice,
+                Paging.request(page, size, productSort(sort))));
+    }
 
-        return ResponseEntity.ok(
-                productService.getAllProducts()
-        );
+    private Sort productSort(String value) {
+        String[] parts = value.split(",", -1);
+        String direction = parts.length == 1 ? "asc" : parts[1].toLowerCase(Locale.ROOT);
+        if (parts.length > 2 || !SORT_FIELDS.contains(parts[0])
+                || !("asc".equals(direction) || "desc".equals(direction))) {
+            throw new InvalidRequestException("sort", "Use id, name, price or stock with asc or desc");
+        }
+        Sort order = Sort.by(Sort.Direction.fromString(direction), parts[0]);
+        return "id".equals(parts[0]) ? order : order.and(Paging.ID_ASC);
     }
 
     @GetMapping("/{id}")

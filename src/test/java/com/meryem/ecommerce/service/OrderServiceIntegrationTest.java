@@ -102,7 +102,7 @@ class OrderServiceIntegrationTest {
         assertEquals("Insufficient stock for product id: " + mouseId, failure.getMessage());
         assertEquals(10, productRepository.findById(laptopId).orElseThrow().getStock());
         assertEquals(2, productRepository.findById(mouseId).orElseThrow().getStock());
-        assertTrue(orderRepository.findByUserId(userId).isEmpty());
+        assertEquals(0, orderRepository.countByUserId(userId));
     }
 
     @Test
@@ -186,8 +186,8 @@ class OrderServiceIntegrationTest {
         assertEquals(1, successfulOrders);
         assertEquals(1, rejectedOrders);
         assertEquals(1, productRepository.findById(productId).orElseThrow().getStock());
-        assertEquals(1, orderRepository.findByUserId(userAId).size()
-                + orderRepository.findByUserId(userBId).size());
+        assertEquals(1, orderRepository.countByUserId(userAId)
+                + orderRepository.countByUserId(userBId));
     }
 
     @ParameterizedTest

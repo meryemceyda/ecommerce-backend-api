@@ -1,6 +1,7 @@
 
 package com.meryem.ecommerce.exception;
 
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.hibernate.exception.ConstraintViolationException;
@@ -19,8 +20,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -46,6 +47,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InvalidRequestException.class)
     public ResponseEntity<ApiError> handleInvalidRequest(InvalidRequestException failure, HttpServletRequest request) {
+        if (failure.getField() != null) {
+            return validationError(request, Map.of(failure.getField(), failure.getMessage()));
+        }
         return buildErrorResponse(HttpStatus.BAD_REQUEST, failure.getMessage(), request);
     }
 
@@ -54,9 +58,25 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.CONFLICT, failure.getMessage(), request);
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
-    public ResponseEntity<ApiError> handleMalformedRequest(HttpServletRequest request) {
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> handleMalformedRequest(HttpMessageNotReadableException failure,
+                                                          HttpServletRequest request) {
+        if (failure.getCause() instanceof InvalidFormatException invalidFormat) {
+            var path = invalidFormat.getPath();
+            if (!path.isEmpty()) {
+                String field = path.get(path.size() - 1).getFieldName();
+                if (field != null) {
+                    return validationError(request, Map.of(field, "Invalid value"));
+                }
+            }
+        }
         return buildErrorResponse(HttpStatus.BAD_REQUEST, "Invalid request", request);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException failure,
+                                                       HttpServletRequest request) {
+        return validationError(request, Map.of(failure.getName(), "Invalid value"));
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -71,7 +91,7 @@ public class GlobalExceptionHandler {
                 return buildErrorResponse(HttpStatus.CONFLICT, "Order total is outside the supported range", request);
             }
         }
-        return handleGeneralException(failure, request);
+        return buildErrorResponse(HttpStatus.CONFLICT, "The operation conflicts with data constraints", request);
     }
 
     // 404 - Resource Not Found
@@ -91,23 +111,18 @@ public class GlobalExceptionHandler {
     // 400 - Validation Errors
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, String>> handleValidationExceptions(
-            MethodArgumentNotValidException exception) {
+    public ResponseEntity<ApiError> handleValidationExceptions(MethodArgumentNotValidException exception,
+                                                               HttpServletRequest request) {
+        Map<String, String> errors = new TreeMap<>();
+        exception.getBindingResult().getFieldErrors().forEach(error ->
+                errors.putIfAbsent(error.getField(),
+                        error.getDefaultMessage() == null ? "Invalid value" : error.getDefaultMessage()));
+        return validationError(request, errors);
+    }
 
-        Map<String, String> errors = new HashMap<>();
-
-        exception.getBindingResult()
-                .getFieldErrors()
-                .forEach(error ->
-                        errors.put(
-                                error.getField(),
-                                error.getDefaultMessage()
-                        )
-                );
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(errors);
+    private ResponseEntity<ApiError> validationError(HttpServletRequest request, Map<String, String> errors) {
+        return ResponseEntity.badRequest().body(
+                ApiError.of(HttpStatus.BAD_REQUEST, "Validation failed", request.getRequestURI(), errors));
     }
 
     // 409 - Insufficient Stock

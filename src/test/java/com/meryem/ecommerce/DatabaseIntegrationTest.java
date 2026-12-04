@@ -66,12 +66,13 @@ class DatabaseIntegrationTest {
         assertEquals("validate", entityManagerFactory.getProperties().get("hibernate.hbm2ddl.auto"));
         assertTrue(flyway.getConfiguration().isCleanDisabled());
         assertFalse(flyway.getConfiguration().isBaselineOnMigrate());
-        assertArrayEquals(new String[]{"1", "2"}, Arrays.stream(flyway.info().applied())
+        assertArrayEquals(new String[]{"1", "2", "3"}, Arrays.stream(flyway.info().applied())
                 .map(MigrationInfo::getVersion)
                 .map(Object::toString)
                 .toArray(String[]::new));
         assertEquals(1L, count("SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success"));
         assertEquals(1L, count("SELECT count(*) FROM flyway_schema_history WHERE version = '2' AND success"));
+        assertEquals(1L, count("SELECT count(*) FROM flyway_schema_history WHERE version = '3' AND success"));
         assertEquals(7L, count("""
                 SELECT count(*) FROM information_schema.columns
                 WHERE table_schema = current_schema() AND column_name = 'id' AND is_identity = 'YES'
@@ -94,7 +95,7 @@ class DatabaseIntegrationTest {
         assertEquals(before, jdbc.queryForList("""
                 SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() ORDER BY indexname
                 """, String.class));
-        assertEquals(2L, count("SELECT count(*) FROM flyway_schema_history WHERE success"));
+        assertEquals(3L, count("SELECT count(*) FROM flyway_schema_history WHERE success"));
         assertEquals(1L, count("SELECT count(*) FROM categories WHERE id = ?", category));
     }
 
@@ -128,12 +129,24 @@ class DatabaseIntegrationTest {
         jdbc.update("INSERT INTO " + schema + ".orders (id, user_id, status, total_price, created_at) "
                 + "VALUES (5, 1, 'CONFIRMED', 12.50, now())");
 
-        var latest = Flyway.configure().dataSource(flyway.getConfiguration().getDataSource()).schemas(schema).load();
-        assertEquals(1, latest.migrate().migrationsExecuted);
+        var v2 = Flyway.configure().dataSource(flyway.getConfiguration().getDataSource()).schemas(schema).target("2").load();
+        assertEquals(1, v2.migrate().migrationsExecuted);
         assertEquals(0L, jdbc.queryForObject("SELECT version FROM " + schema + ".orders WHERE id = 5", Long.class));
         assertEquals("CONFIRMED", jdbc.queryForObject("SELECT status FROM " + schema + ".orders WHERE id = 5", String.class));
         assertEquals(new BigDecimal("12.50"),
                 jdbc.queryForObject("SELECT total_price FROM " + schema + ".orders WHERE id = 5", BigDecimal.class));
+
+        jdbc.update("INSERT INTO " + schema + ".categories (id, name) VALUES (1, 'Legacy')");
+        jdbc.update("INSERT INTO " + schema + ".products (id, name, category_id, price, stock, version)"
+                + " VALUES (1, 'Legacy named product', 1, 15.00, 10, 0)");
+        jdbc.update("INSERT INTO " + schema + ".order_items (id, order_id, product_id, quantity, unit_price)"
+                + " VALUES (1, 5, 1, 1, 12.50)");
+        var latest = Flyway.configure().dataSource(flyway.getConfiguration().getDataSource()).schemas(schema).load();
+        assertEquals(1, latest.migrate().migrationsExecuted);
+        assertEquals("Legacy named product",
+                jdbc.queryForObject("SELECT product_name FROM " + schema + ".order_items WHERE id = 1", String.class));
+        assertEquals(new BigDecimal("12.50"),
+                jdbc.queryForObject("SELECT unit_price FROM " + schema + ".order_items WHERE id = 1", BigDecimal.class));
     }
 
     @Test
@@ -141,7 +154,8 @@ class DatabaseIntegrationTest {
         long category = createCategory();
         long product = createProduct(category, BigDecimal.ONE, 0);
         assertEquals("Database fixture", productService.getProductById(product).getCategoryName());
-        assertEquals(category, productService.getAllProducts().stream()
+        assertEquals(category, productService.findProducts(null, category, null, null,
+                        org.springframework.data.domain.PageRequest.of(0, 20)).stream()
                 .filter(response -> response.getId().equals(product))
                 .findFirst().orElseThrow().getCategoryId());
     }
@@ -167,7 +181,7 @@ class DatabaseIntegrationTest {
         long cart = createCart(owner);
         long order = createOrder(owner);
         assertConstraint("23514", "order_items_quantity_check",
-                "INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (?, ?, 0, 2.25)",
+                "INSERT INTO order_items (order_id, product_id, quantity, unit_price, product_name) VALUES (?, ?, 0, 2.25, 'Database fixture')",
                 order, product);
         assertConstraint("23514", "cart_items_quantity_check",
                 "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES (?, ?, -1)", cart, product);
@@ -190,10 +204,10 @@ class DatabaseIntegrationTest {
         assertColumnNotNull("cart_id", "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES (NULL, ?, 1)", product);
         assertColumnNotNull("product_id", "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES (?, NULL, 1)", cart);
         assertColumnNotNull("order_id", """
-                INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (NULL, ?, 1, 2.25)
+                INSERT INTO order_items (order_id, product_id, quantity, unit_price, product_name) VALUES (NULL, ?, 1, 2.25, 'Database fixture')
                 """, product);
         assertColumnNotNull("product_id", """
-                INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (?, NULL, 1, 2.25)
+                INSERT INTO order_items (order_id, product_id, quantity, unit_price, product_name) VALUES (?, NULL, 1, 2.25, 'Database fixture')
                 """, order);
         assertConstraint("23503", "products_category_fk", "UPDATE products SET category_id = -1 WHERE id = ?", product);
         assertConstraint("23503", "orders_user_fk", "UPDATE orders SET user_id = -1 WHERE id = ?", order);
@@ -203,9 +217,9 @@ class DatabaseIntegrationTest {
         assertConstraint("23503", "cart_items_product_fk",
                 "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES (?, -1, 1)", cart);
         assertConstraint("23503", "order_items_order_fk",
-                "INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (-1, ?, 1, 2.25)", product);
+                "INSERT INTO order_items (order_id, product_id, quantity, unit_price, product_name) VALUES (-1, ?, 1, 2.25, 'Database fixture')", product);
         assertConstraint("23503", "order_items_product_fk",
-                "INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (?, -1, 1, 2.25)", order);
+                "INSERT INTO order_items (order_id, product_id, quantity, unit_price, product_name) VALUES (?, -1, 1, 2.25, 'Database fixture')", order);
     }
 
     @Test
@@ -312,7 +326,7 @@ class DatabaseIntegrationTest {
                                     {"name":"%s","price":%s,"stock":1,"categoryId":%d}
                                     """.formatted(name, price, category)))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.price").exists());
+                    .andExpect(jsonPath("$.fieldErrors.price").exists());
         }
         assertEquals(0L, count("SELECT count(*) FROM products WHERE name = ?", name));
     }
@@ -390,7 +404,7 @@ class DatabaseIntegrationTest {
     }
 
     private void addOrderItem(long order, long product) {
-        jdbc.update("INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (?, ?, 1, 2.25)",
+        jdbc.update("INSERT INTO order_items (order_id, product_id, quantity, unit_price, product_name) VALUES (?, ?, 1, 2.25, 'Database fixture')",
                 order, product);
     }
 

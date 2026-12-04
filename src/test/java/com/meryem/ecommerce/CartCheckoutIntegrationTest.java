@@ -4,13 +4,13 @@ import com.meryem.ecommerce.entity.Role;
 import com.meryem.ecommerce.entity.user;
 import com.meryem.ecommerce.service.JwtService;
 import org.junit.jupiter.api.Test;
-import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.dao.DataIntegrityViolationException;
+import java.sql.SQLException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -167,7 +167,7 @@ class CartCheckoutIntegrationTest {
                     IF NOT EXISTS (SELECT 1 FROM orders WHERE user_id = %d) THEN
                         RAISE EXCEPTION 'Order was not persisted before cart cleanup';
                     END IF;
-                    RAISE check_violation USING MESSAGE = 'Injected cart deletion failure';
+                    RAISE SQLSTATE 'P0004' USING MESSAGE = 'Injected cart deletion failure';
                 END;
                 $$
                 """.formatted(owner.getId()));
@@ -178,10 +178,12 @@ class CartCheckoutIntegrationTest {
                     """.formatted(cart));
             try {
                 var result = perform(post("/cart/checkout"), owner).andExpect(status().isInternalServerError())
+                        .andExpect(jsonPath("$.message").value("An unexpected error occurred"))
+                        .andExpect(jsonPath("$.trace").doesNotExist())
                         .andReturn();
-                var failure = assertInstanceOf(DataIntegrityViolationException.class, result.getResolvedException());
-                var violation = assertInstanceOf(ConstraintViolationException.class, failure.getCause());
-                assertEquals("23514", violation.getSQLState());
+                var failure = assertInstanceOf(SQLException.class,
+                        NestedExceptionUtils.getMostSpecificCause(result.getResolvedException()));
+                assertEquals("P0004", failure.getSQLState());
                 assertEquals(0L, orderCount(owner));
                 assertEquals(6, stock(product));
                 assertEquals(1L, count("SELECT count(*) FROM cart_items WHERE cart_id = ?", cart));
