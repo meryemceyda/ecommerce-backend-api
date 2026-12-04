@@ -72,6 +72,11 @@ public class SecurityConfig {
                                 "/categories/{id}").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/orders").hasAnyRole("USER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/orders/{id}").hasAnyRole("USER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/cart").hasAnyRole("USER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/cart/items", "/cart/checkout").hasAnyRole("USER", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/cart/items/{productId}").hasAnyRole("USER", "ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/cart/items", "/cart/items/{productId}")
+                        .hasAnyRole("USER", "ADMIN")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth
                         .authenticationEntryPoint(unauthorized)

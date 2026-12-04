@@ -66,11 +66,12 @@ class DatabaseIntegrationTest {
         assertEquals("validate", entityManagerFactory.getProperties().get("hibernate.hbm2ddl.auto"));
         assertTrue(flyway.getConfiguration().isCleanDisabled());
         assertFalse(flyway.getConfiguration().isBaselineOnMigrate());
-        assertArrayEquals(new String[]{"1"}, Arrays.stream(flyway.info().applied())
+        assertArrayEquals(new String[]{"1", "2"}, Arrays.stream(flyway.info().applied())
                 .map(MigrationInfo::getVersion)
                 .map(Object::toString)
                 .toArray(String[]::new));
         assertEquals(1L, count("SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success"));
+        assertEquals(1L, count("SELECT count(*) FROM flyway_schema_history WHERE version = '2' AND success"));
         assertEquals(7L, count("""
                 SELECT count(*) FROM information_schema.columns
                 WHERE table_schema = current_schema() AND column_name = 'id' AND is_identity = 'YES'
@@ -93,7 +94,7 @@ class DatabaseIntegrationTest {
         assertEquals(before, jdbc.queryForList("""
                 SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() ORDER BY indexname
                 """, String.class));
-        assertEquals(1L, count("SELECT count(*) FROM flyway_schema_history WHERE success"));
+        assertEquals(2L, count("SELECT count(*) FROM flyway_schema_history WHERE success"));
         assertEquals(1L, count("SELECT count(*) FROM categories WHERE id = ?", category));
     }
 
@@ -113,6 +114,26 @@ class DatabaseIntegrationTest {
                 WHERE table_schema = ? AND table_name = 'flyway_schema_history'
                 """, schema));
         assertEquals(1L, count("SELECT count(*) FROM " + schema + ".users WHERE id = 1"));
+    }
+
+    @Test
+    void addingVersionToAnExistingV1OrderPreservesItsState() {
+        String schema = "order_upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        var v1 = Flyway.configure().dataSource(flyway.getConfiguration().getDataSource())
+                .schemas(schema).target("1").load();
+        assertEquals(1, v1.migrate().migrationsExecuted);
+        jdbc.update("INSERT INTO " + schema + ".users (id, first_name, last_name, email, password, role) "
+                + "VALUES (1, 'Test', 'Buyer', 'v1@example.test', ?, 'USER')",
+                passwordEncoder.encode("migration-fixture-password"));
+        jdbc.update("INSERT INTO " + schema + ".orders (id, user_id, status, total_price, created_at) "
+                + "VALUES (5, 1, 'CONFIRMED', 12.50, now())");
+
+        var latest = Flyway.configure().dataSource(flyway.getConfiguration().getDataSource()).schemas(schema).load();
+        assertEquals(1, latest.migrate().migrationsExecuted);
+        assertEquals(0L, jdbc.queryForObject("SELECT version FROM " + schema + ".orders WHERE id = 5", Long.class));
+        assertEquals("CONFIRMED", jdbc.queryForObject("SELECT status FROM " + schema + ".orders WHERE id = 5", String.class));
+        assertEquals(new BigDecimal("12.50"),
+                jdbc.queryForObject("SELECT total_price FROM " + schema + ".orders WHERE id = 5", BigDecimal.class));
     }
 
     @Test

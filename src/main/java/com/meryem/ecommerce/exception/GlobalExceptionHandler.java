@@ -44,6 +44,16 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.BAD_REQUEST, failure.getMessage(), request);
     }
 
+    @ExceptionHandler(InvalidRequestException.class)
+    public ResponseEntity<ApiError> handleInvalidRequest(InvalidRequestException failure, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, failure.getMessage(), request);
+    }
+
+    @ExceptionHandler({EmptyCartException.class, OrderLimitExceededException.class})
+    public ResponseEntity<ApiError> handleOrderConflict(RuntimeException failure, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, failure.getMessage(), request);
+    }
+
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ApiError> handleMalformedRequest(HttpServletRequest request) {
         return buildErrorResponse(HttpStatus.BAD_REQUEST, "Invalid request", request);

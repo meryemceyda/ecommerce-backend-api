@@ -8,6 +8,8 @@ import com.meryem.ecommerce.entity.user;
 import com.meryem.ecommerce.enums.OrderStatus;
 import com.meryem.ecommerce.exception.InsufficientStockException;
 import com.meryem.ecommerce.exception.InvalidOrderStatusException;
+import com.meryem.ecommerce.exception.InvalidRequestException;
+import com.meryem.ecommerce.exception.OrderLimitExceededException;
 import com.meryem.ecommerce.exception.ResourceNotFoundException;
 import com.meryem.ecommerce.repository.OrderRepository;
 import com.meryem.ecommerce.repository.ProductRepository;
@@ -24,6 +26,8 @@ import java.util.List;
 
 @Service
 public class OrderService {
+
+    private static final BigDecimal TOTAL_LIMIT = new BigDecimal("100000000000000000");
 
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
@@ -45,6 +49,7 @@ public class OrderService {
             Long currentUserId
     ) {
 
+        validateItems(dto);
         user currentUser = userRepository.findById(currentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "User not found"
@@ -92,6 +97,9 @@ public class OrderService {
                     );
 
             totalPrice = totalPrice.add(lineTotal);
+            if (totalPrice.compareTo(TOTAL_LIMIT) >= 0) {
+                throw new OrderLimitExceededException("Order total is outside the supported range");
+            }
         }
 
         order.setTotalPrice(totalPrice);
@@ -167,9 +175,11 @@ public class OrderService {
 
                 Product product = item.getProduct();
 
-                product.setStock(
-                        product.getStock() + item.getQuantity()
-                );
+                long restoredStock = (long) product.getStock() + item.getQuantity();
+                if (restoredStock > Integer.MAX_VALUE) {
+                    throw new OrderLimitExceededException("Restored stock is outside the supported range");
+                }
+                product.setStock((int) restoredStock);
             }
         }
 
@@ -195,9 +205,7 @@ public class OrderService {
                     newStatus == OrderStatus.SHIPPED
                             || newStatus == OrderStatus.CANCELLED;
 
-            case SHIPPED ->
-                    newStatus == OrderStatus.DELIVERED
-                            || newStatus == OrderStatus.CANCELLED;
+            case SHIPPED -> newStatus == OrderStatus.DELIVERED;
 
             case DELIVERED, CANCELLED -> false;
         };
@@ -209,6 +217,18 @@ public class OrderService {
                             + " -> "
                             + newStatus
             );
+        }
+    }
+
+    private void validateItems(OrderRequestDto dto) {
+        if (dto == null || dto.getItems() == null || dto.getItems().isEmpty()) {
+            throw new InvalidRequestException("Order must contain at least one item");
+        }
+        for (OrderItemRequestDto item : dto.getItems()) {
+            if (item == null || item.getProductId() == null || item.getProductId() <= 0
+                    || item.getQuantity() == null || item.getQuantity() <= 0) {
+                throw new InvalidRequestException("Order items require a positive product id and quantity");
+            }
         }
     }
 

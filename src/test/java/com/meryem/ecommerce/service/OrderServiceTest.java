@@ -10,6 +10,7 @@ import com.meryem.ecommerce.entity.Product;
 import com.meryem.ecommerce.entity.user;
 import com.meryem.ecommerce.enums.OrderStatus;
 import com.meryem.ecommerce.exception.InsufficientStockException;
+import com.meryem.ecommerce.exception.InvalidRequestException;
 import com.meryem.ecommerce.exception.InvalidOrderStatusException;
 import com.meryem.ecommerce.exception.ResourceNotFoundException;
 import com.meryem.ecommerce.repository.OrderRepository;
@@ -576,6 +577,28 @@ class OrderServiceTest {
         verify(orderRepository, never())
                 .save(any(Order.class));
     }
+    @Test
+    void rejectsMalformedOrderItemsBeforeAccessingPersistence() {
+        OrderRequestDto request = new OrderRequestDto();
+        assertThrows(InvalidRequestException.class, () -> orderService.createOrder(null, 1L));
+        assertThrows(InvalidRequestException.class, () -> orderService.createOrder(request, 1L));
+        request.setItems(java.util.Collections.singletonList(null));
+        assertThrows(InvalidRequestException.class, () -> orderService.createOrder(request, 1L));
+
+        OrderItemRequestDto item = new OrderItemRequestDto();
+        request.setItems(List.of(item));
+        item.setQuantity(1);
+        assertThrows(InvalidRequestException.class, () -> orderService.createOrder(request, 1L));
+        item.setProductId(-1L);
+        assertThrows(InvalidRequestException.class, () -> orderService.createOrder(request, 1L));
+        item.setProductId(1L);
+        item.setQuantity(null);
+        assertThrows(InvalidRequestException.class, () -> orderService.createOrder(request, 1L));
+        item.setQuantity(0);
+        assertThrows(InvalidRequestException.class, () -> orderService.createOrder(request, 1L));
+        verifyNoInteractions(userRepository, productRepository, orderRepository);
+    }
+
     private Product createProduct(
             Long id,
             String name,

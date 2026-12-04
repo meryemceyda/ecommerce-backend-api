@@ -4,10 +4,14 @@ import com.meryem.ecommerce.PostgresTestConfiguration;
 import com.meryem.ecommerce.dto.OrderItemRequestDto;
 import com.meryem.ecommerce.dto.OrderRequestDto;
 import com.meryem.ecommerce.dto.OrderResponseDto;
+import com.meryem.ecommerce.dto.OrderStatusUpdateRequestDto;
 import com.meryem.ecommerce.entity.Category;
 import com.meryem.ecommerce.entity.Product;
 import com.meryem.ecommerce.entity.user;
+import com.meryem.ecommerce.enums.OrderStatus;
 import com.meryem.ecommerce.exception.InsufficientStockException;
+import com.meryem.ecommerce.exception.InvalidOrderStatusException;
+import com.meryem.ecommerce.exception.OrderLimitExceededException;
 import com.meryem.ecommerce.repository.OrderRepository;
 import com.meryem.ecommerce.repository.CategoryRepository;
 import com.meryem.ecommerce.repository.ProductRepository;
@@ -16,11 +20,15 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.OptimisticLockException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import javax.sql.DataSource;
@@ -66,6 +74,9 @@ class OrderServiceIntegrationTest {
 
     @Autowired
     private EntityManagerFactory entityManagerFactory;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Test
     void shouldConnectToTestcontainersPostgreSQL() throws SQLException {
@@ -177,6 +188,108 @@ class OrderServiceIntegrationTest {
         assertEquals(1, productRepository.findById(productId).orElseThrow().getStock());
         assertEquals(1, orderRepository.findByUserId(userAId).size()
                 + orderRepository.findByUserId(userBId).size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void concurrentStatusUpdatesUseOneVersionAndRestoreStockAtMostOnce(boolean bothCancel) throws Exception {
+        Long productId = saveProduct("Cancellation fixture", "100.00", 5);
+        Long orderId = orderService.createOrder(orderRequest(item(productId, 2)), saveUser()).getId();
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        CountDownLatch snapshotsLoaded = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        OrderStatus secondStatus = bothCancel ? OrderStatus.CANCELLED : OrderStatus.CONFIRMED;
+
+        int staleUpdates = 0;
+        OrderStatus committedStatus = null;
+        try {
+            var results = List.of(OrderStatus.CANCELLED, secondStatus).stream().map(target ->
+                    executor.submit(() -> transaction.execute(ignored -> {
+                        assertEquals(OrderStatus.CREATED, orderRepository.findById(orderId).orElseThrow().getStatus());
+                        snapshotsLoaded.countDown();
+                        try {
+                            assertTrue(start.await(10, TimeUnit.SECONDS));
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new AssertionError("Interrupted while waiting for both snapshots", interrupted);
+                        }
+                        return orderService.updateOrderStatus(orderId, status(target)).getStatus();
+                    }))).toList();
+            assertTrue(snapshotsLoaded.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            for (var result : results) {
+                try {
+                    OrderStatus updated = result.get(20, TimeUnit.SECONDS);
+                    assertNull(committedStatus, "Only one stale-snapshot writer may commit");
+                    committedStatus = updated;
+                } catch (ExecutionException failure) {
+                    assertInstanceOf(OptimisticLockingFailureException.class, failure.getCause());
+                    staleUpdates++;
+                }
+            }
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+        }
+
+        assertEquals(1, staleUpdates);
+        assertNotNull(committedStatus);
+        assertEquals(committedStatus, orderRepository.findById(orderId).orElseThrow().getStatus());
+        assertEquals(committedStatus == OrderStatus.CANCELLED ? 5 : 3,
+                productRepository.findById(productId).orElseThrow().getStock());
+        if (committedStatus == OrderStatus.CANCELLED) {
+            assertThrows(InvalidOrderStatusException.class,
+                    () -> orderService.updateOrderStatus(orderId, status(OrderStatus.CANCELLED)));
+            assertEquals(5, productRepository.findById(productId).orElseThrow().getStock());
+        }
+    }
+
+    @Test
+    void shippedOrderCannotBeCancelledAndDeliveredTransitionStillWorks() {
+        Long productId = saveProduct("Shipped fixture", "100.00", 5);
+        Long orderId = orderService.createOrder(orderRequest(item(productId, 2)), saveUser()).getId();
+        orderService.updateOrderStatus(orderId, status(OrderStatus.CONFIRMED));
+        orderService.updateOrderStatus(orderId, status(OrderStatus.SHIPPED));
+
+        assertThrows(InvalidOrderStatusException.class,
+                () -> orderService.updateOrderStatus(orderId, status(OrderStatus.CANCELLED)));
+        assertEquals(OrderStatus.SHIPPED, orderRepository.findById(orderId).orElseThrow().getStatus());
+        assertEquals(3, productRepository.findById(productId).orElseThrow().getStock());
+        assertEquals(OrderStatus.DELIVERED,
+                orderService.updateOrderStatus(orderId, status(OrderStatus.DELIVERED)).getStatus());
+    }
+
+    @Test
+    void confirmedCancellationRollsBackEarlierRestorationWhenOtherStockWouldOverflow() {
+        Long first = saveProduct("Safe stock", "100.00", 5);
+        Long second = saveProduct("Full stock", "100.00", 5);
+        Long orderId = orderService.createOrder(orderRequest(item(first, 2), item(second, 2)), saveUser()).getId();
+        orderService.updateOrderStatus(orderId, status(OrderStatus.CONFIRMED));
+        Product replenished = productRepository.findById(second).orElseThrow();
+        replenished.setStock(Integer.MAX_VALUE);
+        productRepository.saveAndFlush(replenished);
+
+        assertThrows(OrderLimitExceededException.class,
+                () -> orderService.updateOrderStatus(orderId, status(OrderStatus.CANCELLED)));
+        assertEquals(OrderStatus.CONFIRMED, orderRepository.findById(orderId).orElseThrow().getStatus());
+        assertEquals(3, productRepository.findById(first).orElseThrow().getStock());
+        assertEquals(Integer.MAX_VALUE, productRepository.findById(second).orElseThrow().getStock());
+
+        Product reduced = productRepository.findById(second).orElseThrow();
+        reduced.setStock(3);
+        productRepository.saveAndFlush(reduced);
+        assertEquals(OrderStatus.CANCELLED,
+                orderService.updateOrderStatus(orderId, status(OrderStatus.CANCELLED)).getStatus());
+        assertEquals(5, productRepository.findById(first).orElseThrow().getStock());
+        assertEquals(5, productRepository.findById(second).orElseThrow().getStock());
+    }
+
+    private OrderStatusUpdateRequestDto status(OrderStatus value) {
+        OrderStatusUpdateRequestDto request = new OrderStatusUpdateRequestDto();
+        request.setStatus(value);
+        return request;
     }
 
     private OrderResponseDto createConcurrentOrder(
