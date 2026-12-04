@@ -56,6 +56,7 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, failure) ->
                                 writeError(objectMapper, request, response, HttpStatus.FORBIDDEN, "Access denied")))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/products", "/products/{id}",
                                 "/categories", "/categories/{id}").permitAll()
