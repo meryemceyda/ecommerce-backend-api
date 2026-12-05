@@ -324,7 +324,7 @@ The v1.0.0 verification completed **95 tests with zero failures, errors, or skip
 
 ## Continuous Integration
 
-The [GitHub Actions workflow](.github/workflows/ci.yml) runs for pushes to `main` and `develop`, pull requests, and manual dispatch. It uses Ubuntu, Java 17, the Maven dependency cache, and `./mvnw clean verify` after checking Docker access. It uploads the test text reports when present. The workflow passed local `actionlint` validation. A remote GitHub Actions run is pending.
+The [GitHub Actions workflow](.github/workflows/ci.yml) runs for pushes to `main` and `develop`, pull requests, and manual dispatch. It uses Ubuntu, Java 17, the Maven dependency cache, and `./mvnw clean verify` after checking Docker access. It uploads the test text reports when present. See [GitHub Actions](https://github.com/meryemceyda/ecommerce-backend-api/actions/workflows/ci.yml) for current results.
 
 ## Technical Decisions
 
