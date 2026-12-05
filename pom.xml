@@ -21,6 +21,8 @@
 
 	<properties>
 		<java.version>17</java.version>
+		<!-- Jackson numeric-coercion security fix (CVE-2026-89407). -->
+		<jackson-bom.version>2.21.7</jackson-bom.version>
 	</properties>
 
 	<dependencies>

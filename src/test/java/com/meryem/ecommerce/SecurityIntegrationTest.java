@@ -182,6 +182,26 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    void rejectsLargeJsonBeforeAccountCreation() throws Exception {
+        String email = "large-request-" + UUID.randomUUID() + "@example.test";
+        String prefix = """
+                {"firstName":"Audit","lastName":"Fixture","email":"%s","password":"%s","ignored":
+                """.formatted(email, PASSWORD);
+        String longValue = "{\"firstName\":\"" + "x".repeat(4097) + "\"}";
+        String longDocument = prefix + "[" + "\"value\",".repeat(20000) + "null]}";
+
+        for (String payload : List.of(longValue, longDocument)) {
+            mvc.perform(post("/auth/register")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(payload))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").value("Invalid request"));
+            assertFalse(users.existsByEmail(email));
+        }
+    }
+
+    @Test
     void missingBearerTokenReturnsApiError() throws Exception {
         mvc.perform(get("/users/me"))
                 .andExpect(status().isUnauthorized())
