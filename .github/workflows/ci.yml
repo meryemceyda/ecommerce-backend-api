@@ -29,6 +29,18 @@ jobs:
       - name: Check Docker access for Testcontainers
         run: docker info --format 'Docker {{.ServerVersion}} ({{.OSType}})'
 
+      - name: Bootstrap Maven Wrapper
+        env:
+          MVNW_VERBOSE: 'true'
+        run: |
+          for delay in 0 5 15; do
+            sleep "$delay"
+            if ./mvnw --version; then
+              exit 0
+            fi
+          done
+          exit 1
+
       - name: Verify with Maven Wrapper
         run: ./mvnw --batch-mode --no-transfer-progress clean verify
 
