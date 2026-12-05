@@ -18,7 +18,9 @@ services:
       - ALL
 
   db:
-    image: postgres:17
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
     environment:
       POSTGRES_DB: ${DB_NAME:-ecommerce}
       POSTGRES_USER: ${DB_USERNAME:-ecommerce}

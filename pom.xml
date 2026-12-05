@@ -23,7 +23,22 @@
 		<java.version>17</java.version>
 		<!-- Jackson numeric-coercion security fix (CVE-2026-89407). -->
 		<jackson-bom.version>2.21.7</jackson-bom.version>
+		<tomcat.version>10.1.62</tomcat.version>
+		<postgresql.version>42.7.12</postgresql.version>
+		<commons-lang3.version>3.18.0</commons-lang3.version>
+		<log4j2.version>2.25.6</log4j2.version>
 	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<!-- Testcontainers' transitive archive library (CVE-2024-25710 and CVE-2024-26308). -->
+			<dependency>
+				<groupId>org.apache.commons</groupId>
+				<artifactId>commons-compress</artifactId>
+				<version>1.28.0</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 
 	<dependencies>
 

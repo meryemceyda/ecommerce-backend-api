@@ -320,7 +320,7 @@ Use Java 17 with a running Docker daemon. Testcontainers starts disposable Postg
 ./mvnw -B -ntp clean verify
 ~~~
 
-The release verification completed **94 tests with zero failures, errors, or skips**. Coverage includes API authorization, catalog pagination, migrations, checkout rollback, concurrent checkout, stock updates, and order status transitions. The Docker image also built and passed a Compose smoke test. Maven reports are written to `target/surefire-reports`.
+The v1.0.0 verification completed **95 tests with zero failures, errors, or skips**. Coverage includes API authorization, JSON input limits, catalog pagination, migrations, checkout rollback, concurrent checkout, stock updates, and order status transitions. Maven reports are written to `target/surefire-reports`.
 
 ## Continuous Integration
 
@@ -332,6 +332,7 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) runs for pushes to `main
 - **Stock and status consistency.** Products and orders use optimistic locking. Cancellation restores stock once and is allowed from `CREATED` or `CONFIRMED`. A shipped order can advance to `DELIVERED`.
 - **Order snapshots and money.** New order lines store the product name and unit price at purchase. The application uses `BigDecimal`. PostgreSQL checks enforce up to 17 integer and two fractional digits without silently rounding an over-precision input.
 - **Database reads and migrations.** Product filters and pagination execute in PostgreSQL. Order lists page through IDs before fetching order lines. Flyway owns schema changes, and Hibernate validates mappings with Open Session in View disabled.
+- **Runtime packages.** The Temurin Java 17 runtime build refreshes packages from Alpine's main repository before switching to the unprivileged application user. The PostgreSQL build refreshes Debian packages and keeps the official PostgreSQL entrypoint. Use `docker compose build --pull --no-cache` to refresh both base images and rerun the package updates.
 
 ## Known Limitations
 
@@ -341,3 +342,6 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) runs for pushes to `main
 - V3 backfills legacy order lines with the catalog name present during migration. Earlier product names cannot be recovered from the stored data.
 - Flyway does not automatically baseline an existing unmanaged database. Existing data needs a separately verified migration plan.
 - Adding items to a cart does not reserve stock. Availability and pricing are checked again at checkout.
+- The Compose API binds to localhost. Login and registration rely on deployment-level rate limits if exposed externally. Registration conflicts can reveal whether an email is already registered.
+- The local Compose configuration uses the PostgreSQL bootstrap role for application connections. A shared deployment needs separate migration and runtime roles.
+- Placing an unpaid order reduces available stock until an eligible cancellation restores it. An externally exposed catalog needs controls on order volume and unpaid orders.

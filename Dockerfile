@@ -11,7 +11,12 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked ./mvnw -B -Dmaven.test.sk
     && cp target/ecommerce-*.jar /application.jar
 
 FROM eclipse-temurin:17-jre-alpine
-RUN addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app
+# Apply available security updates from the Alpine main repository.
+RUN sed -n '/\/main$/s|dl-cdn.alpinelinux.org|alpine.global.ssl.fastly.net|p' /etc/apk/repositories > /tmp/apk-repositories \
+    && test -s /tmp/apk-repositories \
+    && apk --repositories-file /tmp/apk-repositories upgrade --no-cache \
+    && rm /tmp/apk-repositories \
+    && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /application.jar /app/application.jar
 USER 10001:10001
