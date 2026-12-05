@@ -1,94 +1,57 @@
-
 package com.meryem.ecommerce.service;
 
+import com.meryem.ecommerce.dto.AuthResponseDto;
 import com.meryem.ecommerce.dto.LoginRequestDto;
 import com.meryem.ecommerce.dto.RegisterRequestDto;
 import com.meryem.ecommerce.dto.RegisterResponseDto;
-import com.meryem.ecommerce.entity.Role;
+import com.meryem.ecommerce.dto.UserResponseDto;
 import com.meryem.ecommerce.entity.user;
-import com.meryem.ecommerce.exception.EmailAlreadyExistsException;
 import com.meryem.ecommerce.repository.UserRepository;
-
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.meryem.ecommerce.dto.AuthResponseDto;
+
+import java.util.UUID;
 
 @Service
 public class AuthService {
 
     private final UserRepository userRepository;
+    private final UserService userService;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final String dummyHash;
 
-    public AuthService(
-            UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
-            JwtService jwtService) {
-
+    public AuthService(UserRepository userRepository, UserService userService,
+                       PasswordEncoder passwordEncoder, JwtService jwtService) {
         this.userRepository = userRepository;
+        this.userService = userService;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    @Transactional
     public RegisterResponseDto register(RegisterRequestDto request) {
-
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new EmailAlreadyExistsException(
-                    "Email address is already registered"
-            );
-        }
-
-        user newUser = new user();
-
-        newUser.setFirstName(request.getFirstName());
-        newUser.setLastName(request.getLastName());
-        newUser.setEmail(request.getEmail());
-
-        newUser.setPassword(
-                passwordEncoder.encode(request.getPassword())
-        );
-
-        newUser.setRole(Role.USER);
-
-        user savedUser = userRepository.save(newUser);
-
-        return new RegisterResponseDto(
-                savedUser.getId(),
-                savedUser.getFirstName(),
-                savedUser.getLastName(),
-                savedUser.getEmail()
-        );
+        UserResponseDto saved = userService.createUser(request);
+        return new RegisterResponseDto(saved.getId(), saved.getFirstName(), saved.getLastName(), saved.getEmail());
     }
-
 
     @Transactional(readOnly = true)
     public AuthResponseDto login(LoginRequestDto request) {
-
-        user existingUser = userRepository
-                .findByEmail(request.getEmail())
-                .orElseThrow(() ->
-                        new BadCredentialsException(
-                                "Invalid email or password"
-                        )
-                );
-
-        boolean passwordMatches = passwordEncoder.matches(
-                request.getPassword(),
-                existingUser.getPassword()
-        );
-
-        if (!passwordMatches) {
-            throw new BadCredentialsException(
-                    "Invalid email or password"
-            );
+        if (!PasswordPolicy.canVerify(request.getPassword())) {
+            throw invalidCredentials();
         }
-
-        String token = jwtService.generateToken(existingUser);
-
-        return new AuthResponseDto(token, "Bearer");
+        user account = userRepository.findByEmail(request.getEmail()).orElse(null);
+        boolean hasHash = account != null && PasswordPolicy.isBcryptHash(account.getPassword());
+        boolean matches = passwordEncoder.matches(request.getPassword(), hasHash ? account.getPassword() : dummyHash);
+        if (!hasHash || !matches) {
+            throw invalidCredentials();
+        }
+        return new AuthResponseDto(jwtService.generateToken(account), "Bearer");
     }
 
+    private static BadCredentialsException invalidCredentials() {
+        return new BadCredentialsException("Invalid email or password");
+    }
 }

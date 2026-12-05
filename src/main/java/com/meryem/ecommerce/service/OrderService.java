@@ -8,22 +8,31 @@ import com.meryem.ecommerce.entity.user;
 import com.meryem.ecommerce.enums.OrderStatus;
 import com.meryem.ecommerce.exception.InsufficientStockException;
 import com.meryem.ecommerce.exception.InvalidOrderStatusException;
+import com.meryem.ecommerce.exception.InvalidRequestException;
+import com.meryem.ecommerce.exception.OrderLimitExceededException;
 import com.meryem.ecommerce.exception.ResourceNotFoundException;
 import com.meryem.ecommerce.repository.OrderRepository;
 import com.meryem.ecommerce.repository.ProductRepository;
 import com.meryem.ecommerce.repository.UserRepository;
 
-import jakarta.transaction.Transactional;
-
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class OrderService {
+
+    private static final BigDecimal TOTAL_LIMIT = new BigDecimal("100000000000000000");
 
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
@@ -45,6 +54,7 @@ public class OrderService {
             Long currentUserId
     ) {
 
+        validateItems(dto);
         user currentUser = userRepository.findById(currentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "User not found"
@@ -77,6 +87,7 @@ public class OrderService {
             OrderItem orderItem = new OrderItem();
 
             orderItem.setProduct(product);
+            orderItem.setProductName(product.getName());
             orderItem.setQuantity(itemDto.getQuantity());
             orderItem.setUnitPrice(product.getPrice());
 
@@ -92,6 +103,9 @@ public class OrderService {
                     );
 
             totalPrice = totalPrice.add(lineTotal);
+            if (totalPrice.compareTo(TOTAL_LIMIT) >= 0) {
+                throw new OrderLimitExceededException("Order total is outside the supported range");
+            }
         }
 
         order.setTotalPrice(totalPrice);
@@ -101,14 +115,14 @@ public class OrderService {
         return mapToResponseDto(savedOrder);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public OrderResponseDto getOrderById(
             Long orderId,
             Long currentUserId,
             boolean isAdmin
     ) {
 
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findForResponseById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Order not found"
                 ));
@@ -124,25 +138,17 @@ public class OrderService {
         return mapToResponseDto(order);
     }
 
-    @Transactional
-    public List<OrderResponseDto> getAllOrders() {
-
-        return mapToResponseDtoList(
-                orderRepository.findAll()
-        );
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Page<OrderResponseDto> getAllOrders(Pageable pageable) {
+        return loadOrderPage(orderRepository.findOrderIds(pageable));
     }
 
-    @Transactional
-    public List<OrderResponseDto> getOrdersByUserId(Long userId) {
-
-        userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "User not found"
-                ));
-
-        return mapToResponseDtoList(
-                orderRepository.findByUserId(userId)
-        );
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Page<OrderResponseDto> getOrdersByUserId(Long userId, Pageable pageable) {
+        if (!userRepository.existsById(userId)) {
+            throw new ResourceNotFoundException("User not found");
+        }
+        return loadOrderPage(orderRepository.findOrderIdsByUserId(userId, pageable));
     }
 
     @Transactional
@@ -167,9 +173,11 @@ public class OrderService {
 
                 Product product = item.getProduct();
 
-                product.setStock(
-                        product.getStock() + item.getQuantity()
-                );
+                long restoredStock = (long) product.getStock() + item.getQuantity();
+                if (restoredStock > Integer.MAX_VALUE) {
+                    throw new OrderLimitExceededException("Restored stock is outside the supported range");
+                }
+                product.setStock((int) restoredStock);
             }
         }
 
@@ -195,9 +203,7 @@ public class OrderService {
                     newStatus == OrderStatus.SHIPPED
                             || newStatus == OrderStatus.CANCELLED;
 
-            case SHIPPED ->
-                    newStatus == OrderStatus.DELIVERED
-                            || newStatus == OrderStatus.CANCELLED;
+            case SHIPPED -> newStatus == OrderStatus.DELIVERED;
 
             case DELIVERED, CANCELLED -> false;
         };
@@ -209,6 +215,18 @@ public class OrderService {
                             + " -> "
                             + newStatus
             );
+        }
+    }
+
+    private void validateItems(OrderRequestDto dto) {
+        if (dto == null || dto.getItems() == null || dto.getItems().isEmpty()) {
+            throw new InvalidRequestException("Order must contain at least one item");
+        }
+        for (OrderItemRequestDto item : dto.getItems()) {
+            if (item == null || item.getProductId() == null || item.getProductId() <= 0
+                    || item.getQuantity() == null || item.getQuantity() <= 0) {
+                throw new InvalidRequestException("Order items require a positive product id and quantity");
+            }
         }
     }
 
@@ -233,9 +251,7 @@ public class OrderService {
                     item.getProduct().getId()
             );
 
-            itemResponseDto.setProductName(
-                    item.getProduct().getName()
-            );
+            itemResponseDto.setProductName(item.getProductName());
 
             itemResponseDto.setQuantity(
                     item.getQuantity()
@@ -260,16 +276,10 @@ public class OrderService {
         return responseDto;
     }
 
-    private List<OrderResponseDto> mapToResponseDtoList(
-            List<Order> orders
-    ) {
-
-        List<OrderResponseDto> responseDtos = new ArrayList<>();
-
-        for (Order order : orders) {
-            responseDtos.add(mapToResponseDto(order));
-        }
-
-        return responseDtos;
+    private Page<OrderResponseDto> loadOrderPage(Page<Long> ids) {
+        Map<Long, Order> orders = ids.isEmpty() ? Map.of()
+                : orderRepository.findForResponseByIds(ids.getContent()).stream()
+                        .collect(Collectors.toMap(Order::getId, Function.identity()));
+        return ids.map(id -> mapToResponseDto(orders.get(id)));
     }
 }

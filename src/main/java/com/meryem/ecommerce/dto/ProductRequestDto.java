@@ -15,6 +15,7 @@ public class ProductRequestDto {
 
     @NotNull(message = "Price is required")
     @Positive(message = "Price must be greater than zero")
+    @Digits(integer = 17, fraction = 2, message = "Price supports at most 17 integer and 2 fractional digits")
     private BigDecimal  price;
 
     @NotNull(message = "Stock is required")

@@ -1,0 +1,9 @@
+FROM postgres:17.12-trixie
+
+# Apply Debian security updates without changing the PGDG package source.
+RUN printf '%s\n' 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian-security trixie-security main' > /tmp/security.list \
+    && apt-get -o Dir::Etc::sourcelist=/tmp/security.list -o Dir::Etc::sourceparts=- update \
+    && apt-get -o Dir::Etc::sourcelist=/tmp/security.list -o Dir::Etc::sourceparts=- upgrade -y --no-install-recommends \
+    && rm /tmp/security.list \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem

@@ -1,6 +1,7 @@
 
 package com.meryem.ecommerce.service;
 
+import com.meryem.ecommerce.config.JwtConfig;
 import com.meryem.ecommerce.entity.user;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +24,9 @@ public class JwtService {
             JwtEncoder jwtEncoder,
             @Value("${jwt.expiration}") long expiration) {
 
+        if (expiration < 1000) {
+            throw new IllegalArgumentException("JWT expiration must be at least 1000 milliseconds");
+        }
         this.jwtEncoder = jwtEncoder;
         this.expiration = expiration;
     }
@@ -32,7 +36,7 @@ public class JwtService {
         Instant now = Instant.now();
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer("ecommerce-api")
+                .issuer(JwtConfig.ISSUER)
                 .issuedAt(now)
                 .expiresAt(now.plusMillis(expiration))
                 .subject(currentUser.getId().toString())

@@ -15,12 +15,12 @@ public class Product {
     private String name;
     @Column(length = 500)
     private String description;
-    @Column(nullable = false)
-    private BigDecimal  price;
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal price;
     @Column(nullable = false)
     private int stock;
-    @ManyToOne
-    @JoinColumn(name = "category_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "category_id", nullable = false)
     private Category category;
     @Version
     @Column(nullable = false)
